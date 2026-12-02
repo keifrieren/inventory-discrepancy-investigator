@@ -79,3 +79,25 @@ Record the task, changed files, exact verification commands and results, an expl
   Publishing awaits identification of the desired GitHub owner and commit identity.
 - Next: finish the remaining basic acceptance checks, then design the additive signed
   ledger migration and transfer transaction.
+
+## D01 - README and local walkthrough
+
+- Reworked README.md to describe the current features, prerequisites, local startup,
+  CSV-to-case walkthrough, endpoint contracts, migrations, and project documentation.
+- `& "$env:LOCALAPPDATA/InventoryBaseline/dotnet/dotnet.exe" build src/Inventory.Web --nologo`
+  succeeded with zero warnings and errors.
+- Started the existing isolated container with `docker start inventory-import-b02-db`.
+  The first `docker exec inventory-import-b02-db createdb -U inventory inventory_readme_check`
+  attempt failed because PostgreSQL was still starting. Retrying succeeded. Applied
+  database/001-ledger.sql and database/002-counts-and-cases.sql with `docker exec -i
+  inventory-import-b02-db psql -v ON_ERROR_STOP=1 -U inventory -d inventory_readme_check`.
+- Started the built app on port 55082 with ConnectionStrings__Inventory pointing at
+  the new isolated database on port 55434. Ran the README's Invoke-RestMethod
+  walkthrough against that port. The first import returned 3/2/1, replay returned
+  3/0/3, balance was 48, and case 1 was Open with expected 48 and observed 36.
+  The app process was stopped and the isolated database retained.
+- Learning note: the import and individual receipt endpoint share the receipt writer,
+  so a source reference has the same replay rule through either route.
+- Still unverified: the exact default-port startup instructions on this run and the
+  remaining concurrency and upload-boundary scenarios. Next: complete those basic
+  acceptance checks before the signed-ledger phase.
