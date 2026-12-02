@@ -1,0 +1,62 @@
+@page "/review/cases/{Id:long}"
+@inject Discrepancies Discrepancies
+@inject ILogger<ReviewCase> Logger
+
+<PageTitle>Case #@Id | Inventory Investigator</PageTitle>
+
+<main class="workspace">
+    <a href="/">Back to stock desk</a>
+    <header class="page-header"><h1>Case #@Id</h1></header>
+    @if (_error)
+    {
+        <MudAlert Severity="Severity.Error">The case could not be loaded. Check the database and reload this page.</MudAlert>
+    }
+    else if (_item is { } item)
+    {
+        <MudPaper Outlined="true" Class="panel">
+            <h2>Physical count snapshot</h2>
+            <dl class="facts">
+                <div><dt>Warehouse</dt><dd>@item.Warehouse</dd></div>
+                <div><dt>SKU</dt><dd>@item.Sku</dd></div>
+                <div><dt>Status</dt><dd>@item.Status</dd></div>
+                <div><dt>Expected</dt><dd>@item.ExpectedQuantity</dd></div>
+                <div><dt>Counted</dt><dd>@item.ObservedQuantity</dd></div>
+                <div><dt>Variance</dt><dd>@((item.ObservedQuantity - item.ExpectedQuantity).ToString("+0;-0;0"))</dd></div>
+                <div><dt>Recorded (UTC)</dt><dd>@item.RecordedAt.ToString("yyyy-MM-dd HH:mm:ss")</dd></div>
+            </dl>
+        </MudPaper>
+    }
+    else if (_loaded)
+    {
+        <p>No discrepancy case was found with that ID.</p>
+    }
+    else
+    {
+        <p>Loading case…</p>
+    }
+</main>
+
+@code {
+    [Parameter] public long Id { get; set; }
+
+    private CaseSummary? _item;
+    private bool _loaded;
+    private bool _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _item = null;
+        _loaded = false;
+        _error = false;
+        try
+        {
+            _item = await Discrepancies.GetCaseAsync(Id, CancellationToken.None);
+            _loaded = true;
+        }
+        catch (NpgsqlException exception)
+        {
+            Logger.LogError(exception, "Could not load case {CaseId}.", Id);
+            _error = true;
+        }
+    }
+}

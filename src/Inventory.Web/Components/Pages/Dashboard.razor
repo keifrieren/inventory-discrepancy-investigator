@@ -1,0 +1,161 @@
+@page "/"
+@inject InventoryQueries Inventory
+@inject Discrepancies Discrepancies
+@inject ILogger<Dashboard> Logger
+
+<PageTitle>Stock desk | Inventory Investigator</PageTitle>
+
+<main class="workspace">
+    <header class="page-header">
+        <h1>Stock desk</h1>
+        <p>Check recorded stock, submit a physical count, and review discrepancies.</p>
+    </header>
+
+    @if (_loadFailed)
+    {
+        <MudAlert Severity="Severity.Error">Stock or cases could not be loaded. Check the database and refresh.</MudAlert>
+    }
+
+    <div class="summary">
+        <MudPaper Outlined="true" Class="panel">
+            <h2>Recorded stock</h2>
+            <p class="sku">MAIN / DEMO-SKU</p>
+            <p class="quantity">@(_balance?.ToString() ?? "—")</p>
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="RefreshAsync">Refresh stock and cases</MudButton>
+        </MudPaper>
+
+        <MudPaper Outlined="true" Class="panel">
+            <h2>Record a physical count</h2>
+            <form @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+                <div class="fields">
+                    <label for="count-reference">Count reference
+                        <input id="count-reference" @bind="_reference" required maxlength="128" disabled="@_busy" />
+                    </label>
+                    <label for="count-quantity">Units counted
+                        <input id="count-quantity" type="number" @bind="_observed" required min="0" max="2147483647" disabled="@_busy" />
+                    </label>
+                </div>
+                <MudButton ButtonType="ButtonType.Submit" Disabled="_busy" Variant="Variant.Filled" Color="Color.Primary">Record count</MudButton>
+            </form>
+            <div class="outcome" aria-live="polite">
+                @if (_error is not null)
+                {
+                    <MudAlert Severity="Severity.Error">@_error</MudAlert>
+                }
+                @if (_result is { } result)
+                {
+                    @if (result.CaseId is long id)
+                    {
+                        <p>Count recorded. Expected <strong>@result.ExpectedQuantity</strong>, counted <strong>@result.ObservedQuantity</strong>. <a href="@($"/review/cases/{id}")">View case #@id</a></p>
+                    }
+                    else
+                    {
+                        <p>Count recorded. The physical count matches the ledger.</p>
+                    }
+                }
+            </div>
+        </MudPaper>
+    </div>
+
+    <MudPaper Outlined="true" Class="panel queue">
+        <h2>Discrepancy queue</h2>
+        @if (_cases is { Count: > 0 } cases)
+        {
+            <div class="table-scroll">
+                <table aria-label="Discrepancy cases ordered by size of variance">
+                    <thead><tr><th>Case</th><th>Warehouse / SKU</th><th>Expected</th><th>Counted</th><th>Variance</th><th>Status</th></tr></thead>
+                    <tbody>
+                        @foreach (var item in cases)
+                        {
+                            <tr>
+                                <th scope="row"><a href="@($"/review/cases/{item.CaseId}")">#@item.CaseId</a></th>
+                                <td>@item.Warehouse / @item.Sku</td><td>@item.ExpectedQuantity</td><td>@item.ObservedQuantity</td>
+                                <td>@((item.ObservedQuantity - item.ExpectedQuantity).ToString("+0;-0;0"))</td><td>@item.Status</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (_cases is not null)
+        {
+            <p>No discrepancies yet. A count that differs from recorded stock opens a case.</p>
+        }
+        else if (!_loadFailed)
+        {
+            <p>Loading cases…</p>
+        }
+    </MudPaper>
+</main>
+
+@code {
+    private const string Warehouse = "MAIN";
+    private const string Sku = "DEMO-SKU";
+    private string _reference = "";
+    private int? _observed;
+    private long? _balance;
+    private List<CaseSummary>? _cases;
+    private bool _busy;
+    private bool _loadFailed;
+    private string? _error;
+    private CountSnapshot? _result;
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        _busy = true;
+        try
+        {
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _balance = await Inventory.GetBalanceAsync(Warehouse, Sku, CancellationToken.None);
+            _cases = await Discrepancies.ListCasesAsync(CancellationToken.None);
+            _loadFailed = false;
+        }
+        catch (NpgsqlException exception)
+        {
+            Logger.LogError(exception, "Could not load the stock desk.");
+            _loadFailed = true;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        _result = null;
+        _error = null;
+        try
+        {
+            // Call the same use case as the HTTP API. The browser sends an event to this server circuit.
+            var outcome = await Discrepancies.RecordAsync(
+                new CountRequest(Warehouse, Sku, _reference, _observed), CancellationToken.None);
+            _result = outcome.Snapshot;
+            _error = outcome.Error;
+            if (_result is not null)
+                await LoadAsync();
+        }
+        catch (NpgsqlException exception)
+        {
+            Logger.LogError(exception, "Could not confirm a physical count from the stock desk.");
+            _error = "The count could not be confirmed. Retry using the same reference and quantity.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

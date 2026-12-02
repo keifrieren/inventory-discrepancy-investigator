@@ -1,0 +1,3 @@
+warehouse,sku,sourceReference,quantity
+MAIN,DEMO-SKU,basic-receipt-000,5
+MAIN,DEMO-SKU,basic-receipt-001,31
